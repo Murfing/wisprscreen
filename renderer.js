@@ -36,7 +36,7 @@ class BubbleApp {
 
         // Voice input
         this.micBtn = document.getElementById('micBtn');
-        this.voice = new VoiceRecorder({ maxDurationMs: 60000 });
+        this.voice = new VoiceRecorder({ maxDurationMs: 30000 });
         this.voice.onAutoStop = () => this.stopVoice();
         this.voiceState = 'idle'; // idle | recording | transcribing
         this.voiceHotkeyLabel = (process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + '+Shift+Space';
@@ -553,8 +553,13 @@ class BubbleApp {
 
         } else {
             console.log('No highlighting boxes found in data. Available keys:', Object.keys(data));
-            // Border is always visible now, no need to hide it
-
+            if (data.status === 'error') {
+                // Surface backend errors (missing key, no accessible elements, ...) and let the user try again
+                this.showStatusMessage(data.message || 'Something went wrong', 'error');
+                this.initialPromptEntered = false;
+                this.showPromptBox();
+                this.focusInput();
+            }
         }
     }
     

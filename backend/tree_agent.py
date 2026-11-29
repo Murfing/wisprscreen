@@ -15,10 +15,19 @@ from google.genai import types
 
 load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-if not GEMINI_API_KEY:
-    raise EnvironmentError("GEMINI_API_KEY environment variable not set.")
+_gemini_client = None
 
-GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEY)
+
+def _get_client():
+    """Create the Gemini client on first use, so the backend (and voice input)
+    still starts when GEMINI_API_KEY is missing."""
+    global _gemini_client
+    if _gemini_client is None:
+        if not GEMINI_API_KEY:
+            raise EnvironmentError("GEMINI_API_KEY is not set in backend/.env")
+        _gemini_client = genai.Client(api_key=GEMINI_API_KEY)
+    return _gemini_client
+
 MODEL_NAME = "gemini-2.5-flash"
 
 SYSTEM_INSTRUCTION = (
@@ -125,7 +134,7 @@ def generate_next_action(
             t0 = time.time()
             print(f"[TREE AGENT] Calling Gemini at {time.strftime('%Y-%m-%d %H:%M:%S')}"
                   + (f" (attempt {attempt + 1}/{max_retries})" if attempt > 0 else ""))
-            response = GEMINI_CLIENT.models.generate_content(
+            response = _get_client().models.generate_content(
                 model=MODEL_NAME,
                 contents=contents,
                 config=_CONFIG,

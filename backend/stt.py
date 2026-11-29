@@ -4,7 +4,7 @@ Pluggable speech-to-text.
 The frontend always sends 16 kHz mono 16-bit PCM WAV (base64). Every provider
 below receives exactly that, so switching provider is a .env change:
 
-    STT_PROVIDER=gemini        # gemini | wispr
+    STT_PROVIDER=gemini        # gemini | wispr | sarvam
     STT_API_KEY=...            # optional for gemini (falls back to GEMINI_API_KEY)
     STT_LANGUAGE=              # optional ISO 639-1 hint, e.g. "hi". Empty = auto-detect
 
@@ -110,9 +110,64 @@ def _transcribe_wispr(wav_bytes: bytes, language: Optional[str]) -> Dict:
 
 
 # ---------------------------------------------------------------------------
+# Sarvam AI  (https://docs.sarvam.ai/api-reference-docs/speech-to-text/transcribe)
+# Built for Indian languages. REST endpoint is meant for clips under ~30 s.
+# ---------------------------------------------------------------------------
+_SARVAM_URL = os.getenv("STT_SARVAM_URL", "https://api.sarvam.ai/speech-to-text")
+_SARVAM_MODEL = os.getenv("STT_SARVAM_MODEL", "saaras:v4")
+# transcribe (native script) | codemix (Hinglish-style mixed) | translit (Roman script) | translate (to English)
+_SARVAM_MODE = os.getenv("STT_SARVAM_MODE", "transcribe")
+
+
+def _multipart(fields: Dict[str, str], file_field: str, filename: str, file_bytes: bytes,
+               file_type: str):
+    boundary = "----bubble" + os.urandom(12).hex()
+    parts = []
+    for name, value in fields.items():
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
+        )
+    parts.append(
+        (f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+         f"Content-Type: {file_type}\r\n\r\n").encode("utf-8") + file_bytes + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _transcribe_sarvam(wav_bytes: bytes, language: Optional[str]) -> Dict:
+    if not STT_API_KEY:
+        raise EnvironmentError("Set STT_API_KEY to your Sarvam API key.")
+    if language and "-" not in language:
+        language = f"{language}-IN"  # "hi" -> "hi-IN"
+    fields = {
+        "model": _SARVAM_MODEL,
+        "language_code": language or "unknown",  # unknown = auto-detect
+    }
+    if _SARVAM_MODEL.startswith("saaras"):
+        fields["mode"] = _SARVAM_MODE
+    body, content_type = _multipart(fields, "file", "speech.wav", wav_bytes, "audio/wav")
+
+    req = urllib.request.Request(
+        _SARVAM_URL,
+        data=body,
+        headers={"api-subscription-key": STT_API_KEY, "Content-Type": content_type},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Sarvam API error {e.code}: {detail}") from e
+    return {"text": (data.get("transcript") or "").strip(), "language": data.get("language_code")}
+
+
+# ---------------------------------------------------------------------------
 PROVIDERS = {
     "gemini": _transcribe_gemini,
     "wispr": _transcribe_wispr,
+    "sarvam": _transcribe_sarvam,
 }
 
 

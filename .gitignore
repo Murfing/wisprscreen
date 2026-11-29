@@ -43,3 +43,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Debug dump of the current screen, rewritten on every request (may contain private info)
+backend/accessibility_tree_dump.json
