@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv
+env/
+venv/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Environment / secrets
+.env
+.env.*
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test / coverage
+.coverage
+.pytest_cache/
+htmlcov/
+
+# Electron
+*.tgz
+.npm
+
+# macOS
+.DS_Store
+
+# Windows
+nircmd.exe
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp

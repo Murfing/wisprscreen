@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bubble v2</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Main Prompt Bar -->
+        <div class="prompt-container" id="promptContainer">
+            <div class="prompt-bar" id="promptBar">
+                <div class="input-section">
+                    <input type="text" 
+                           id="promptInput" 
+                           placeholder="Ask anything" 
+                           class="prompt-input"
+                           autocomplete="off">
+                </div>
+                <div class="action-buttons">
+                    <button class="action-btn mic-btn" id="micBtn" title="Speak (Ctrl/Cmd+Shift+Space)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="2" width="6" height="12" rx="3"/>
+                            <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>
+                        </svg>
+                    </button>
+                    <button class="action-btn submit-btn" id="submitBtn" title="Submit">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M5 12h14M12 5l7 7-7 7"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Full-screen border overlay -->
+        <div class="fullscreen-border" id="fullscreenBorder"></div>
+
+        <!-- Overlay for highlighting boxes -->
+        <div class="overlay-container" id="overlayContainer">
+            <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+        </div>
+
+        <!-- Loading indicator -->
+        <div class="loading-indicator" id="loadingIndicator">
+            <div class="loading-spinner"></div>
+            <span class="loading-text">Thinking...</span>
+        </div>
+
+        <!-- Next step cue (identical style to loading-indicator) -->
+        <div class="loading-indicator" id="nextStepCue" style="display:none;">
+            <span class="loading-text">Ctrl/Cmd+Shift+0 for next step. Ctrl/Cmd+Shift+1 to retry.</span>
+        </div>
+
+        <!-- Status messages -->
+        <div class="status-message" id="statusMessage"></div>
+    </div>
+
+    <script src="voice.js"></script>
+    <script src="renderer.js"></script>
+</body>
+</html>

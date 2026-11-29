@@ -1,0 +1,5 @@
+google-genai
+python-dotenv
+pyobjc-framework-ApplicationServices
+pyobjc-framework-Cocoa
+pyobjc-framework-Quartz
