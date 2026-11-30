@@ -41,7 +41,7 @@ Bubble starts hidden in the background. Then, in any app:
 | hotkey | what it does |
 |---|---|
 | `Ctrl+Shift+Space` | start speaking / stop speaking (or click the mic button) |
-| `Ctrl+Shift+G` | show / hide the bubble to type instead |
+| `Ctrl+Shift+G` | open Bubble and start listening; press again to send what you said (or just start typing) |
 | `Ctrl+Shift+0` | I did this step, show the next one |
 | `Ctrl+Shift+1` | that didn't work, try a different step |
 | `Ctrl+Shift+D` | open dev tools (debugging) |

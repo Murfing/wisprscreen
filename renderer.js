@@ -39,7 +39,6 @@ class BubbleApp {
         this.voice = new VoiceRecorder({ maxDurationMs: 30000 });
         this.voice.onAutoStop = () => this.stopVoice();
         this.voiceState = 'idle'; // idle | recording | transcribing
-        this.voiceHotkeyLabel = (process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + '+Shift+Space';
 
         // Ensure prompt container is visible by default for first use
         if (this.promptContainer) {
@@ -53,6 +52,16 @@ class BubbleApp {
 
         // Mic button click (same as the Ctrl/Cmd+Shift+Space hotkey)
         this.micBtn.addEventListener('click', () => this.toggleVoice());
+
+        // Typing while listening means the user would rather type: drop the recording.
+        this.promptInput.addEventListener('keydown', (e) => {
+            if (this.voiceState !== 'recording') return;
+            if (e.key === 'Enter') {
+                this.stopVoice();
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                this.cancelVoice();
+            }
+        });
 
         // Enter key in input
         this.promptInput.addEventListener('keypress', (e) => {
@@ -225,6 +234,16 @@ class BubbleApp {
         // Global voice hotkey (Ctrl/Cmd+Shift+Space) from main process
         ipcRenderer.on('toggle-voice', () => {
             this.toggleVoice();
+        });
+
+        // Ctrl/Cmd+Shift+G: Bubble was hidden, open it and start listening in one press
+        ipcRenderer.on('open-and-listen', () => {
+            this.openAndListen();
+        });
+
+        // Ctrl/Cmd+Shift+G while Bubble is already visible
+        ipcRenderer.on('open-hotkey', () => {
+            this.handleOpenHotkey();
         });
 
         // Listen for focus input command
@@ -842,6 +861,38 @@ class BubbleApp {
 
     // ---------------- Voice input ----------------
 
+    // Show the prompt box and start listening straight away. If the mic can't start,
+    // leave the box open and focused so the user can type instead.
+    async openAndListen() {
+        if (this.voiceState === 'idle') {
+            await this.toggleVoice();
+        }
+        if (this.voiceState === 'idle' && !this.isProcessing) {
+            this.showPromptBox();
+        }
+        this.promptInput.focus();
+    }
+
+    handleOpenHotkey() {
+        if (this.voiceState === 'recording') {
+            this.stopVoice();
+        } else if (this.voiceState === 'transcribing') {
+            // already on its way, ignore
+        } else if (this.promptContainer.classList.contains('hidden')) {
+            this.openAndListen();
+        } else {
+            ipcRenderer.send('hide-overlay');
+        }
+    }
+
+    cancelVoice() {
+        this.voice.cancel();
+        this.voiceState = 'idle';
+        this.micBtn.classList.remove('recording');
+        this.loadingIndicator.classList.remove('listening');
+        this.showLoading(false);
+    }
+
     async toggleVoice() {
         if (this.voiceState === 'transcribing') return;
         if (this.voiceState === 'recording') {
@@ -866,7 +917,7 @@ class BubbleApp {
         this.showPromptBox();
         this.promptInput.value = '';
         this.loadingIndicator.classList.add('listening');
-        this.updateProcessingStatus(`Listening... press ${this.voiceHotkeyLabel} when done`);
+        this.updateProcessingStatus('Listening... press the same keys again (or Enter) when done');
         this.showLoading(true);
     }
 

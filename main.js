@@ -234,15 +234,25 @@ function transcribeWithBackend(audio) {
   return sendBackendRequest({ action: 'transcribe', audio }, 60000);
 }
 
+function showOverlay() {
+  win.show();
+  win.focus();
+  clickthroughEnabled = true;
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.webContents.send('clickthrough-enabled');
+}
+
+function hideOverlay() {
+  win.hide();
+  clickthroughEnabled = false;
+  win.setIgnoreMouseEvents(true, { forward: true });
+}
+
 // Show the overlay (if hidden) and ask the renderer to start/stop voice capture.
 function toggleVoice() {
   if (!win.isVisible()) {
-    win.show();
-    win.focus();
-    clickthroughEnabled = true;
-    win.setIgnoreMouseEvents(true, { forward: true });
-    win.webContents.send('clickthrough-enabled');
-    setTimeout(() => win.webContents.send('toggle-voice'), 200);
+    showOverlay();
+    setTimeout(() => win.webContents.send('toggle-voice'), 50);
   } else {
     win.webContents.send('toggle-voice');
   }
@@ -270,25 +280,19 @@ app.whenReady().then(async () => {
     console.error('Could not register Ctrl/Cmd+Shift+Space for voice input (taken by another app?)');
   }
 
-  // Register global shortcut (Ctrl+Shift+G) - Toggle app visibility
+  // Register global shortcut (Ctrl+Shift+G) - one press opens Bubble and starts listening.
+  // While Bubble is open the renderer decides what the press means (it knows the voice state):
+  // listening -> stop and send, prompt box closed -> start listening, otherwise -> hide Bubble.
   globalShortcut.register('CommandOrControl+Shift+G', () => {
-    if (win.isVisible()) {
-      win.hide();
-      clickthroughEnabled = false;
-      win.setIgnoreMouseEvents(true, { forward: true });
+    if (!win.isVisible()) {
+      showOverlay();
+      setTimeout(() => win.webContents.send('open-and-listen'), 50);
     } else {
-      win.show();
-      win.focus();
-      // Ensure clickthrough is enabled when showing the window
-      clickthroughEnabled = true;
-      win.setIgnoreMouseEvents(true, { forward: true });
-      win.webContents.send('clickthrough-enabled');
-      // Send message to renderer to focus input with a small delay
-      setTimeout(() => {
-        win.webContents.send('focus-input');
-      }, 200);
+      win.webContents.send('open-hotkey');
     }
   });
+
+  ipcMain.on('hide-overlay', () => hideOverlay());
   
   // Register global shortcut (Ctrl+Shift+T) - Toggle clickthrough mode
   globalShortcut.register('CommandOrControl+Shift+T', () => {
