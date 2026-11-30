@@ -9,6 +9,7 @@ const isLinux = process.platform === 'linux';
 // Linux (Docker image): a transparent overlay needs these switches plus a compositor.
 if (isLinux) {
   app.commandLine.appendSwitch('enable-transparent-visuals');
+  app.commandLine.appendSwitch('disable-dev-shm-usage'); // cloud hosts often have a tiny /dev/shm
   app.disableHardwareAcceleration();
 }
 
@@ -262,16 +263,46 @@ function startWebVoiceBridge() {
   const port = parseInt(process.env.BUBBLE_WEB_PORT || '', 10);
   if (!port) return;
   const http = require('http');
+  const net = require('net');
+  const crypto = require('crypto');
   const pagePath = path.join(__dirname, 'web', 'index.html');
+  // noVNC (websockify) listens only inside the container; it is reached through this port,
+  // so a hosting service needs to expose just one port.
+  const vncWebPort = parseInt(process.env.VNC_WEB_PORT || '6080', 10);
+
+  // Optional password (BUBBLE_PASSWORD) for public deployments: the page uses your API keys.
+  // Browser asks once (HTTP Basic auth, any username); a cookie then covers the desktop websocket.
+  const password = process.env.BUBBLE_PASSWORD || '';
+  const token = password ? crypto.createHash('sha256').update('bubble:' + password).digest('hex') : '';
+  const isAuthorized = (req) => {
+    if (!password) return true;
+    const cookies = req.headers.cookie || '';
+    if (cookies.split(/;\s*/).includes(`bubble_auth=${token}`)) return true;
+    const m = /^Basic\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (!m) return false;
+    const decoded = Buffer.from(m[1], 'base64').toString('utf8');
+    const given = decoded.slice(decoded.indexOf(':') + 1);
+    const a = Buffer.from(given), b = Buffer.from(password);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
   const server = http.createServer((req, res) => {
-    if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?'))) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      fs.createReadStream(pagePath).pipe(res);
-      return;
-    }
     if (req.method === 'GET' && req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, backend: !!pythonProcess && !pythonProcess.killed }));
+      return;
+    }
+    if (!isAuthorized(req)) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Bubble", charset="UTF-8"' });
+      res.end('Password required');
+      return;
+    }
+    if (password) {
+      res.setHeader('Set-Cookie', `bubble_auth=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`);
+    }
+    if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?'))) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      fs.createReadStream(pagePath).pipe(res);
       return;
     }
     if (req.method === 'POST' && req.url === '/voice/start') {
@@ -309,8 +340,36 @@ function startWebVoiceBridge() {
       });
       return;
     }
+    if (req.method === 'GET') {
+      // Everything else (vnc.html, its scripts) comes from noVNC
+      const upstream = http.request(
+        { host: '127.0.0.1', port: vncWebPort, path: req.url, method: 'GET', headers: { ...req.headers, host: `127.0.0.1:${vncWebPort}` } },
+        (up) => { res.writeHead(up.statusCode, up.headers); up.pipe(res); }
+      );
+      upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('Desktop not ready yet, refresh in a few seconds'); });
+      upstream.end();
+      return;
+    }
     res.writeHead(404); res.end();
   });
+
+  // The desktop's websocket (noVNC) goes straight through to websockify
+  server.on('upgrade', (req, socket, head) => {
+    if (!isAuthorized(req)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      return;
+    }
+    const upstream = net.connect(vncWebPort, '127.0.0.1', () => {
+      let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
+      for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+      upstream.write(raw + '\r\n');
+      if (head && head.length) upstream.write(head);
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+  });
+
   server.listen(port, '0.0.0.0', () => console.log(`[voice] Web voice bridge on http://0.0.0.0:${port}`));
   server.on('error', (e) => console.error('[voice] Web voice bridge failed:', e.message));
 }

@@ -5,6 +5,8 @@ set -euo pipefail
 W="${SCREEN_WIDTH:-1440}"
 H="${SCREEN_HEIGHT:-900}"
 export DISPLAY="${DISPLAY:-:1}"
+# Hosting services (Railway, Render...) tell the app which port to listen on via $PORT
+export BUBBLE_WEB_PORT="${PORT:-${BUBBLE_WEB_PORT:-8080}}"
 
 echo "[start] Bubble container starting (${W}x${H})"
 
@@ -31,9 +33,9 @@ openbox >/tmp/openbox.log 2>&1 &
 picom --backend xrender >/tmp/picom.log 2>&1 &
 tint2 >/tmp/tint2.log 2>&1 &
 
-# 4) Desktop in the browser: VNC -> noVNC on :6080
-x11vnc -display "$DISPLAY" -forever -shared -nopw -rfbport 5900 -quiet >/tmp/x11vnc.log 2>&1 &
-websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
+# 4) Desktop in the browser: VNC -> noVNC (internal; served through the Bubble port)
+x11vnc -display "$DISPLAY" -localhost -forever -shared -nopw -rfbport 5900 -quiet >/tmp/x11vnc.log 2>&1 &
+websockify --web /usr/share/novnc 127.0.0.1:6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 
 # 5) A demo app to get guided through
 if [ "${START_DEMO_APP:-firefox}" = "firefox" ]; then

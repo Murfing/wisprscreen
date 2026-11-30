@@ -36,9 +36,9 @@
 <iframe id="desktop" allow="clipboard-read; clipboard-write"></iframe>
 
 <script>
-  const VNC_PORT = new URLSearchParams(location.search).get('vnc') || '6080';
+  // noVNC is served through this same address (works locally and behind a hosting service's HTTPS)
   document.getElementById('desktop').src =
-    `${location.protocol}//${location.hostname}:${VNC_PORT}/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1`;
+    'vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1&path=websockify';
 
   const micBtn = document.getElementById('mic');
   const statusEl = document.getElementById('status');

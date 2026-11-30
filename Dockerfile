@@ -3,7 +3,7 @@
 # Bubble is a desktop overlay app (Electron + Python). In Docker it runs on a
 # virtual Linux desktop (Xvfb + Openbox) that you open in your browser:
 #   http://localhost:8080  -> desktop + "Speak" button that uses your computer's mic
-#   http://localhost:6080  -> the bare desktop (noVNC)
+# Only one port is needed, so it also deploys to Railway / Render / any Docker host.
 # Works on Intel and Apple Silicon (amd64 / arm64).
 
 FROM node:20-bookworm-slim
@@ -51,9 +51,9 @@ ENV DISPLAY=:1 \
     MOZ_ENABLE_ACCESSIBILITY=1 \
     ELECTRON_DISABLE_SECURITY_WARNINGS=true
 
-EXPOSE 8080 6080
+EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=3 \
-    CMD curl -fs http://localhost:8080/health || exit 1
+    CMD curl -fs http://localhost:${PORT:-8080}/health || exit 1
 
 CMD ["/app/docker/start.sh"]
