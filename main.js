@@ -4,6 +4,13 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 
 const isWin = process.platform === 'win32';
+const isLinux = process.platform === 'linux';
+
+// Linux (Docker image): a transparent overlay needs these switches plus a compositor.
+if (isLinux) {
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+  app.disableHardwareAcceleration();
+}
 
 let win = null;
 let pythonProcess = null;
@@ -248,6 +255,66 @@ function hideOverlay() {
   win.setIgnoreMouseEvents(true, { forward: true });
 }
 
+// Optional HTTP bridge used by the Docker image (BUBBLE_WEB_PORT set).
+// The desktop runs inside the container and has no microphone, so the browser
+// page at http://localhost:<port> records the mic on the host and POSTs the WAV here.
+function startWebVoiceBridge() {
+  const port = parseInt(process.env.BUBBLE_WEB_PORT || '', 10);
+  if (!port) return;
+  const http = require('http');
+  const pagePath = path.join(__dirname, 'web', 'index.html');
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?'))) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      fs.createReadStream(pagePath).pipe(res);
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, backend: !!pythonProcess && !pythonProcess.killed }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/voice/start') {
+      if (!win.isVisible()) showOverlay();
+      win.webContents.send('external-voice-status', 'listening');
+      res.writeHead(204); res.end();
+      return;
+    }
+    if (req.method === 'POST' && (req.url === '/step/next' || req.url === '/step/retry')) {
+      if (win.isVisible()) {
+        win.webContents.send(req.url === '/step/next' ? 'mark-step-success' : 'mark-step-failure');
+      }
+      res.writeHead(204); res.end();
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/voice') {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+        if (body.length > 20 * 1024 * 1024) req.destroy();
+      });
+      req.on('end', async () => {
+        let result;
+        try {
+          const { audio } = JSON.parse(body || '{}');
+          if (!win.isVisible()) showOverlay();
+          win.webContents.send('external-voice-status', 'transcribing');
+          result = await transcribeWithBackend(audio);
+        } catch (error) {
+          result = { status: 'error', message: error.message };
+        }
+        win.webContents.send('external-transcript', result);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+      });
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  server.listen(port, '0.0.0.0', () => console.log(`[voice] Web voice bridge on http://0.0.0.0:${port}`));
+  server.on('error', (e) => console.error('[voice] Web voice bridge failed:', e.message));
+}
+
 // Show the overlay (if hidden) and ask the renderer to start/stop voice capture.
 function toggleVoice() {
   if (!win.isVisible()) {
@@ -264,16 +331,40 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     callback(permission === 'media');
   });
+  session.defaultSession.setPermissionCheckHandler((webContents, permission) => permission === 'media');
   if (process.platform === 'darwin') {
     try {
-      await systemPreferences.askForMediaAccess('microphone');
+      const granted = await systemPreferences.askForMediaAccess('microphone');
+      console.log('[voice] macOS microphone access:', granted ? 'granted' : 'DENIED',
+        '(status:', systemPreferences.getMediaAccessStatus('microphone') + ')');
+      if (!granted) {
+        console.log('[voice] Enable it in System Settings > Privacy & Security > Microphone ' +
+          'for the app you launched Bubble from (Terminal, iTerm, VS Code...), then restart.');
+      }
     } catch (error) {
       console.error('Microphone access request failed:', error);
     }
   }
 
+  ipcMain.handle('mic-status', () =>
+    process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'n/a');
+
+  // Renderer asks to capture the mouse while the pointer is over the prompt bar,
+  // so the mic/submit buttons are clickable despite the click-through overlay.
+  ipcMain.on('set-mouse-passthrough', (event, passthrough) => {
+    if (!win || win.isDestroyed()) return;
+    if (passthrough) {
+      if (clickthroughEnabled) win.setIgnoreMouseEvents(true, { forward: true });
+    } else {
+      win.setIgnoreMouseEvents(false);
+    }
+  });
+
+  // Linux needs a short delay before creating a transparent window.
+  if (isLinux) await new Promise((r) => setTimeout(r, 500));
   createWindow();
   startPythonBackend();
+  startWebVoiceBridge();
 
   // Register global shortcut (Ctrl+Shift+Space) - Start / stop voice input
   if (!globalShortcut.register('CommandOrControl+Shift+Space', toggleVoice)) {

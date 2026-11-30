@@ -1,0 +1,19 @@
+services:
+  bubble:
+    build: .
+    image: bubble-guide:latest
+    container_name: bubble
+    # API keys live in backend/.env (copy .env.example). Never baked into the image.
+    env_file:
+      - backend/.env
+    environment:
+      BUBBLE_WEB_PORT: "8080"
+      SCREEN_WIDTH: "1440"
+      SCREEN_HEIGHT: "900"
+      START_DEMO_APP: "firefox"        # firefox | mousepad | none
+      DEMO_URL: "https://www.wikipedia.org"
+    ports:
+      - "8080:8080"   # Bubble web page: desktop + Speak button (open this one)
+      - "6080:6080"   # raw noVNC desktop
+    shm_size: "2gb"   # Chromium/Electron and Firefox need more than Docker's 64 MB default
+    restart: unless-stopped

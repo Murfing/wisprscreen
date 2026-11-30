@@ -63,6 +63,16 @@ class BubbleApp {
             }
         });
 
+        // The overlay window is click-through, so clicks on the prompt bar (mic/submit
+        // buttons) would fall through to the app underneath. Capture the mouse only
+        // while the pointer is over the prompt bar.
+        this.promptContainer.addEventListener('mouseenter', () => {
+            ipcRenderer.send('set-mouse-passthrough', false);
+        });
+        this.promptContainer.addEventListener('mouseleave', () => {
+            ipcRenderer.send('set-mouse-passthrough', true);
+        });
+
         // Enter key in input
         this.promptInput.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') {
@@ -231,6 +241,33 @@ class BubbleApp {
             this.updateProcessingStatus(status);
         });
         
+        // Voice recorded in the host browser (Docker web page), transcribed by the backend
+        ipcRenderer.on('external-voice-status', (event, status) => {
+            this.showPromptBox();
+            this.loadingIndicator.classList.toggle('listening', status === 'listening');
+            this.updateProcessingStatus(status === 'listening'
+                ? 'Listening (browser mic)...'
+                : 'Understanding what you said...');
+            this.showLoading(true);
+        });
+        ipcRenderer.on('external-transcript', (event, result) => {
+            this.loadingIndicator.classList.remove('listening');
+            this.showLoading(false);
+            this.updateProcessingStatus('Thinking...');
+            if (!result || result.status !== 'success') {
+                this.showStatusMessage((result && result.message) || 'Transcription failed', 'error');
+                return;
+            }
+            const text = (result.text || '').trim();
+            if (!text) {
+                this.showStatusMessage("Didn't catch that, please try again", 'info');
+                return;
+            }
+            this.promptInput.value = text;
+            this.showStatusMessage(`You said: "${text}"`, 'info');
+            this.handleSubmit();
+        });
+
         // Global voice hotkey (Ctrl/Cmd+Shift+Space) from main process
         ipcRenderer.on('toggle-voice', () => {
             this.toggleVoice();
@@ -908,7 +945,24 @@ class BubbleApp {
             await this.voice.start();
         } catch (error) {
             console.error('Microphone error:', error);
-            this.showStatusMessage('Microphone not available: ' + error.message, 'error');
+            let micStatus = 'unknown';
+            try { micStatus = await ipcRenderer.invoke('mic-status'); } catch (_) {}
+            console.error('macOS microphone permission status:', micStatus);
+            if (error.name === 'NotAllowedError' || micStatus === 'denied' || micStatus === 'restricted') {
+                this.showStatusMessage(
+                    process.platform === 'darwin'
+                        ? 'Microphone blocked. Allow it in System Settings > Privacy & Security > Microphone (for Terminal/Electron), then restart Bubble.'
+                        : 'Microphone blocked. Allow microphone access in Windows Settings > Privacy > Microphone.',
+                    'error'
+                );
+            } else if (error.name === 'NotFoundError' && process.env.BUBBLE_WEB_PORT) {
+                // Docker: the virtual desktop has no microphone; the browser page records instead.
+                this.showStatusMessage('Use the "Speak" button at the top of the browser page to talk to Bubble.', 'info');
+            } else if (error.name === 'NotFoundError') {
+                this.showStatusMessage('No microphone found. Check your input device in Sound settings.', 'error');
+            } else {
+                this.showStatusMessage('Microphone not available: ' + error.message, 'error');
+            }
             return;
         }
 

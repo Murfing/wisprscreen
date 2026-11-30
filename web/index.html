@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bubble (Docker)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: #eee;
+    font-family: -apple-system, "Segoe UI", Lato, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+    background: #1b1b1f; border-bottom: 1px solid #2a2a30; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 10px 0 0; font-weight: 700; }
+  button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid #3a3a44; background: #26262c; color: #eee; cursor: pointer; }
+  button:hover { background: #303038; }
+  #mic { background: #2563eb; border-color: #2563eb; font-weight: 700; min-width: 150px; }
+  #mic.recording { background: #dc2626; border-color: #dc2626; }
+  #mic:disabled { opacity: .6; cursor: wait; }
+  #status { font-size: 13px; color: #aaa; margin-left: 6px; }
+  .hint { margin-left: auto; font-size: 12px; color: #888; }
+  iframe { flex: 1; width: 100%; border: 0; background: #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bubble</h1>
+  <button id="mic" title="Click to start, click again to stop">🎤 Speak</button>
+  <button id="next" title="I did this step (Ctrl+Shift+0)">Next step</button>
+  <button id="retry" title="That didn't work (Ctrl+Shift+1)">Try another way</button>
+  <span id="status">Ready</span>
+  <span class="hint">Type instead: Ctrl+Shift+G inside the desktop</span>
+</header>
+<iframe id="desktop" allow="clipboard-read; clipboard-write"></iframe>
+
+<script>
+  const VNC_PORT = new URLSearchParams(location.search).get('vnc') || '6080';
+  document.getElementById('desktop').src =
+    `${location.protocol}//${location.hostname}:${VNC_PORT}/vnc.html?autoconnect=1&resize=scale&reconnect=1&show_dot=1`;
+
+  const micBtn = document.getElementById('mic');
+  const statusEl = document.getElementById('status');
+  const setStatus = (t) => { statusEl.textContent = t; };
+  const MAX_MS = 30000;
+
+  let recorder = null, stream = null, chunks = [], timer = null;
+
+  async function start() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    } catch (e) {
+      setStatus('Microphone blocked: allow it for this page in your browser (' + e.name + ')');
+      return;
+    }
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onstop = finish;
+    recorder.start();
+    micBtn.classList.add('recording');
+    micBtn.textContent = '■ Stop';
+    setStatus('Listening... click Stop when done');
+    fetch('/voice/start', { method: 'POST' }).catch(() => {});
+    timer = setTimeout(stop, MAX_MS);
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    micBtn.classList.remove('recording');
+    micBtn.textContent = '🎤 Speak';
+  }
+
+  async function finish() {
+    const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+    recorder = null;
+    micBtn.disabled = true;
+    setStatus('Understanding what you said...');
+    try {
+      const samples = await to16kMono(blob);
+      if (samples.length / 16000 < 0.4) { setStatus("Didn't hear anything, try again"); return; }
+      const res = await fetch('/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio: wavBase64(samples, 16000) }) });
+      const data = await res.json();
+      if (data.status === 'success') setStatus(data.text ? `You said: "${data.text}"` : "Didn't catch that");
+      else setStatus('Error: ' + (data.message || 'transcription failed'));
+    } catch (e) {
+      setStatus('Error: ' + e.message);
+    } finally {
+      micBtn.disabled = false;
+    }
+  }
+
+  async function to16kMono(blob) {
+    const ctx = new AudioContext();
+    let decoded;
+    try { decoded = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close(); }
+    const len = Math.max(1, Math.ceil(decoded.duration * 16000));
+    const off = new OfflineAudioContext(1, len, 16000);
+    const src = off.createBufferSource();
+    src.buffer = decoded; src.connect(off.destination); src.start();
+    return (await off.startRendering()).getChannelData(0);
+  }
+
+  function wavBase64(samples, rate) {
+    const buf = new ArrayBuffer(44 + samples.length * 2);
+    const v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+    for (let i = 0, o = 44; i < samples.length; i++, o += 2) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  micBtn.onclick = () => (recorder ? stop() : start());
+  document.getElementById('next').onclick = () => fetch('/step/next', { method: 'POST' });
+  document.getElementById('retry').onclick = () => fetch('/step/retry', { method: 'POST' });
+</script>
+</body>
+</html>

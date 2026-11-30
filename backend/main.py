@@ -7,8 +7,10 @@ from tree_agent import generate_next_action
 
 if sys.platform == "win32":
     from accessibility_tree_win import get_accessibility_tree, get_screen_dimensions as _win_screen_dims
-else:
+elif sys.platform == "darwin":
     from accessibility_tree import get_accessibility_tree
+else:  # Linux (Docker image): AT-SPI
+    from accessibility_tree_linux import get_accessibility_tree, get_screen_dimensions as _linux_screen_dims
 
 sys.stdout.reconfigure(encoding='utf-8')
 
@@ -22,6 +24,8 @@ def _get_screen_dimensions():
     """
     if sys.platform == "win32":
         return _win_screen_dims()
+    if sys.platform != "darwin":
+        return _linux_screen_dims()
     from AppKit import NSScreen
     frame = NSScreen.mainScreen().frame()
     return float(frame.size.width), float(frame.size.height)

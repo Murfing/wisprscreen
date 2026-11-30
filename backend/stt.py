@@ -30,7 +30,7 @@ STT_LANGUAGE = os.getenv("STT_LANGUAGE", "").strip() or None
 # ---------------------------------------------------------------------------
 # Gemini
 # ---------------------------------------------------------------------------
-_GEMINI_MODEL = os.getenv("STT_GEMINI_MODEL", "gemini-2.5-flash")
+_GEMINI_MODEL = os.getenv("STT_GEMINI_MODEL", "gemini-3.6-flash")
 _gemini_client = None
 
 _GEMINI_PROMPT = (

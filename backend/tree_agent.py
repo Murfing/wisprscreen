@@ -28,7 +28,7 @@ def _get_client():
         _gemini_client = genai.Client(api_key=GEMINI_API_KEY)
     return _gemini_client
 
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 SYSTEM_INSTRUCTION = (
     "You are a UI automation assistant. You receive:\n"

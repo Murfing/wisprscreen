@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+backend/.venv
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+!.env.example
+backend/.env
+backend/accessibility_tree_dump.json
+*.log
+.DS_Store
+.vscode
+.idea
